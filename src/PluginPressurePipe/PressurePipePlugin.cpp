@@ -1,12 +1,12 @@
-// Beta1（李克滋 / 组长）：FastCAE 插件框架与菜单骨架。
-// 只完成 Register 导出、菜单注册和动作响应；点击菜单弹出占位提示。
+// Beta2（陈子杰 / 成员2）：总体设计 + 参数对话框界面。
+// 插件骨架接入参数面板；面板按钮暂为占位，具体功能在后续 Beta 阶段接入。
 #include "PressurePipePlugin.h"
+#include "PressurePipeDialog.h"
 #include "MainWindow/MainWindow.h"
 #include <QMenuBar>
 #include <QMenu>
 #include <QAction>
 #include <QCoreApplication>
-#include <QMessageBox>
 
 void Register(GUI::MainWindow* m, QList<Plugins::PluginBase*>* plugs)
 {
@@ -50,10 +50,7 @@ namespace Plugins
 
 	void PressurePipePlugin::onActionTriggered()
 	{
-		QMessageBox::information(
-			_mainWindow,
-			QObject::tr("压力管道"),
-			QObject::tr("压力管道应力分析插件已加载（Beta1：插件框架与菜单骨架）。\n"
-						"下一阶段（Beta2）将接入参数对话框。"));
+		PressurePipeDialog dlg(_mainWindow);
+		dlg.exec();
 	}
 }

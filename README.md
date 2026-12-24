@@ -1,22 +1,26 @@
-# Beta1 · 插件框架与菜单骨架（李克滋 / 组长）
+# Beta2 · 总体设计与参数面板（陈子杰 / 成员2）
 
 | 项 | 内容 |
 |---|---|
-| 对应成员 | 李克滋（组长，202400202054） |
-| 分工 | 项目规划、需求分析、进度管理；FastCAE 平台编译与插件架构设计 |
-| 本阶段目标 | 让 FastCAE 能加载自定义插件并在菜单栏出现入口 |
-| 继承自 | `../fastcae_clean`（上游原始 FastCAE 基线） |
+| 对应成员 | 陈子杰（成员 2，202400202062） |
+| 分工 | 总体设计、界面与参数面板开发；需求评审、设计评审 |
+| 本阶段目标 | 在插件骨架中接入参数对话框，确定双层模型方案与单位制约定 |
+| 继承自 | Beta1（插件框架与菜单） |
 
 ## 本阶段新增 / 修改
 
-**源码 `src/`**
-- `src/PluginPressurePipe/pluginPressurePipeAPI.h`：`PRESSUREPIPEPLUGINAPI` 导出宏；
-- `src/PluginPressurePipe/PressurePipePlugin.h/.cpp`：`PressurePipePlugin`（继承 `PluginBase`）、`Register()` 导出、`install()/uninstall()` 菜单注册；
-- `src/platform/GeoCommandCommon.h`：平台编译兼容修复参考（MSVC 新工具集下 `std::binary_function` 已被 C++17 移除，改为普通仿函数，使 FastCAE 全量编译通过）。
+**源码 `src/PluginPressurePipe/`**
+- `PressurePipePlugin.cpp`：菜单动作改为打开 `PressurePipeDialog`；
+- `PressurePipeDialog.h/.cpp`：
+  - 「几何参数」分组：内半径 ri、外半径 ro、长度 L（mm，两位小数）；
+  - 「材料与载荷」分组：弹性模量 E（MPa）、泊松比 ν、内压 p（MPa）；
+  - 「求解设置」分组：`ccx.exe` 路径（自动探测 + “浏览...”选择）、壁厚方向单元数 n_r（2~20 层）；
+  - 单位制提示行（mm / N / MPa，对应评审 R-002）；
+  - 按钮区与结果页签（“验证结果”“参数扫描”占位）；
+  - 本阶段按钮只弹“将在后续 Beta 阶段接入”的占位提示。
 
-**运行时 `app/`（相对干净基线）**
-- `plugins/PluginPressurePipe.dll`：本阶段骨架插件（Qt 5.15.2 编译）；
-- `FastCAE.ini`：`[Plugins]` 注册 `PluginPressurePipe.dll`，`WorkingDir` 指向本文件夹。
+**运行时 `app/`**
+- 替换为 Beta2 阶段编译的 `plugins/PluginPressurePipe.dll`；`app/Mesh.py` 仍为上游原始版本。
 
 ## 运行
 
@@ -24,14 +28,14 @@
 run.bat
 ```
 
-或直接运行 `app\FastCAE.exe`。启动后关闭版权确认窗口进入主界面。
-
 ## 验收现象
 
-- 主界面菜单栏出现 **压力管道** 菜单，内含 **压力管道应力分析** 动作；
-- 点击后弹出提示框：“压力管道应力分析插件已加载（Beta1：插件框架与菜单骨架）。下一阶段（Beta2）将接入参数对话框。”
+- 菜单 **压力管道 → 压力管道应力分析** 打开参数对话框；
+- 各输入控件范围、默认值、后缀单位与成品一致：ri=50、ro=60、L=300、E=200000、ν=0.30、p=10、n_r=8；
+- 点“浏览...”可选择一个 `ccx.exe`（例如 `..\..\fastcae_build\pressure_pipe\bin\ccx.exe`），路径写入输入框；
+- 点击“生成几何与网格”“有限元求解并验证”“解析解验证”“参数扫描”“导出报告”，均弹出“功能将在后续 Beta 阶段接入”提示。
 
 ## 说明
 
-- 本阶段只做插件加载与菜单骨架，暂无对话框和任何计算功能。
-- 下一阶段由成员 2（陈子杰）在此基础上接入参数面板。
+- 对应个人总结中的“设计参数面板与单位制约定，明确输入输出单位统一为 mm/N/MPa”和双模型策略的界面承载。
+- 下一阶段由成员 3（曹毅）接入几何建模、Gmsh 网格与网格统计。
