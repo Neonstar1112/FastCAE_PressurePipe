@@ -1,0 +1,75 @@
+# ============================================================
+# FastCAE 压力管道插件
+# 只跟踪团队自己的源码与文本文件；
+# FastCAE 引擎、第三方运行时与编译产物一律忽略
+# （对照 beta5 与本项目的差异：团队改动集中在 src/ 源码、
+#   app/ 下少量自研 Python 模块和插件配置）
+# ============================================================
+
+# ---------- FastCAE 运行时 app/ ----------
+# 默认忽略整个运行时（FastCAE/Qt/OCCT/VTK/gmsh/Python 等预编译二进制）
+/app/*
+# 保留团队新增/修改的运行时文件（对照 beta5）
+!/app/FastCAE.ini
+!/app/Mesh.py
+!/app/analytical.py
+!/app/frd_reader.py
+!/app/inp_writer.py
+!/app/verifier.py
+# 说明：app/plugins/PluginPressurePipe.dll（C++ 编译产物）、
+#       app/bin/ccx.exe（CalculiX 求解器，约 40MB）默认不入库
+
+# ---------- 运行与临时目录 ----------
+/WorkingDir/
+/temp/
+
+# ---------- 编译产物 ----------
+build/
+dist/
+out/
+cmake-build-*/
+*.obj
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.suo
+*.ncb
+*.ipch
+*.VC.db
+*.vcxproj.user
+*.bak
+
+# ---------- CMake / Visual Studio 生成文件 ----------
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CMakeUserPresets.json
+.vs/
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---------- 求解器结果与日志 ----------
+*.frd
+*.dat
+*.sta
+*.cvg
+*.log
+
+# ---------- IDE / OS ----------
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
