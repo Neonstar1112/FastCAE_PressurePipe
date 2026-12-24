@@ -3,6 +3,7 @@
 
 #include <QDialog>
 #include <QString>
+#include <QVector>
 
 class QDoubleSpinBox;
 class QSpinBox;
@@ -13,9 +14,9 @@ class QTabWidget;
 
 namespace GUI { class MainWindow; }
 
-// Beta3（曹毅 / 成员3）：参数化圆筒建模、Gmsh 网格划分与网格统计。
-// 已实现：Beta2 参数面板 + “生成几何与网格”按钮 + 自动轮询网格节点/单元统计。
-// 尚未实现：有限元求解验证、解析解验证、参数扫描、报告导出（后续 Beta 接入）。
+// Beta4（陈默 / 成员4）：CalculiX 求解器集成、FEA 与 Lame 解析解对比验证。
+// 已实现：Beta3 建模/网格统计 + “有限元求解并验证” + “解析解验证” + JSON 结果回读。
+// 尚未实现：参数扫描曲线、报告导出（Beta5 成员5 后处理）。
 class PressurePipeDialog : public QDialog
 {
 	Q_OBJECT
@@ -33,7 +34,17 @@ private slots:
 	void queryMeshInfo();
 
 private:
+	struct VerifyResult
+	{
+		bool valid = false;
+		double fea_inner = 0, lame_inner = 0, err_inner = 0;
+		double fea_outer = 0, lame_outer = 0, err_outer = 0;
+		double max_err = 0;
+		QVector<QVector<double>> path;
+	};
+
 	QString buildScript() const;
+	QString buildSolveScript() const;
 	QString findCCX() const;
 	QString pyPath(const QString& p) const;
 	QString format(double v) const;
@@ -56,6 +67,8 @@ private:
 	QTabWidget* _tabWidget{};
 	QTextEdit* _resultText{};
 
+	VerifyResult _lastResult;
+	QString _resultJsonPath;
 	int _meshQueryAttempts = 0;
 };
 

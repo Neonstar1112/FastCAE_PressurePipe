@@ -2,6 +2,7 @@
 
 #include "PythonModule/PyAgent.h"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -27,8 +28,10 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	: QDialog(parent), _mainWindow(m)
 {
 	Q_UNUSED(_mainWindow);
-	setWindowTitle(tr("压力管道应力分析（Beta3 · 建模与网格）"));
+	setWindowTitle(tr("压力管道应力分析（Beta4 · 求解与验证）"));
 	resize(520, 620);
+
+	_resultJsonPath = QDir::temp().filePath(QStringLiteral("fastcae_pressure_pipe_result.json"));
 
 	_riSpin = new QDoubleSpinBox(this);
 	_riSpin->setRange(1.0, 1.0e6);
@@ -129,15 +132,14 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	_resultText = new QTextEdit(this);
 	_resultText->setReadOnly(true);
 	_resultText->setPlainText(
-		tr("Beta3 已接入“生成几何与网格”（成员 3）。\n\n"
-		   "点击“生成几何与网格”后：\n"
-		   "  1. 生成外圆柱 Pipe_Outer 与内圆柱 Pipe_Inner；\n"
-		   "  2. 布尔差（Cut）得到空心圆筒；\n"
-		   "  3. 调用 Gmsh 划分二阶四面体网格；\n"
-		   "  4. 自动统计网格组件的节点数与单元数并显示在此处。"));
+		tr("Beta4 已接入“有限元求解并验证”与“解析解验证”（成员 4）。\n\n"
+		   "有限元求解并验证：\n"
+		   "  Python 脚本调用 verifier.verify(...) → 生成轴对称 CAX8 基准算例 →\n"
+		   "  调用 CalculiX → 解析 .frd → 与 Lame 解析解逐点对比 → JSON 回传界面。\n\n"
+		   "解析解验证：直接给出 Lame 厚壁圆筒内壁/外壁环向应力。"));
 
 	auto* scanPlaceholder = new QLabel(
-		tr("参数扫描曲线将在后续 Beta 阶段接入（成员 5 后处理模块）。"), this);
+		tr("参数扫描曲线与报告导出将在 Beta5 接入（成员 5 后处理模块）。"), this);
 	scanPlaceholder->setAlignment(Qt::AlignCenter);
 	scanPlaceholder->setWordWrap(true);
 
@@ -179,7 +181,6 @@ void PressurePipeDialog::onGenerate()
 
 void PressurePipeDialog::queryMeshInfo()
 {
-	// 轮询直到网格组件出现（最多约 15 秒），避免固定延时在较慢机器上读到 0。
 	++_meshQueryAttempts;
 
 	const QString jsonPath = QDir::temp().filePath(QStringLiteral("fastcae_mesh_info.json"));
@@ -231,8 +232,114 @@ void PressurePipeDialog::queryMeshInfo()
 	showResult(txt);
 }
 
-void PressurePipeDialog::onSolve() { showPending(tr("有限元求解并验证")); }
-void PressurePipeDialog::onVerify() { showPending(tr("解析解验证")); }
+void PressurePipeDialog::onSolve()
+{
+	_lastResult = VerifyResult{};
+
+	if (_riSpin->value() >= _roSpin->value())
+	{
+		QMessageBox::warning(this, tr("参数错误"), tr("内半径必须小于外半径。"));
+		return;
+	}
+
+	const QString ccx = _ccxEdit->text().trimmed();
+	if (ccx.isEmpty() || !QFile::exists(ccx))
+	{
+		QMessageBox::warning(this, tr("求解器未找到"),
+							 tr("请先通过“浏览...”指定 CalculiX 求解器 ccx.exe 的路径。"));
+		return;
+	}
+
+	showResult(tr("正在调用 CalculiX 有限元求解并对比 Lame 解析解……\n"
+				  "（求解期间界面可能短暂无响应，请稍候）"));
+	QApplication::setOverrideCursor(Qt::WaitCursor);
+
+	const QString code = buildSolveScript();
+	Py::PythonAgent::getInstance()->submit(code);
+
+	QApplication::restoreOverrideCursor();
+
+	QFile f(_resultJsonPath);
+	if (!f.open(QIODevice::ReadOnly))
+	{
+		showResult(tr("求解失败：未能读取结果文件。请检查求解器路径、参数以及 verifier 模块是否位于 FastCAE 运行目录。"));
+		return;
+	}
+	const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+	f.close();
+	if (!doc.isObject())
+	{
+		showResult(tr("求解失败：结果文件格式错误。"));
+		return;
+	}
+
+	const QJsonObject o = doc.object();
+	_lastResult.valid = true;
+	_lastResult.fea_inner = o.value(QStringLiteral("fea_inner")).toDouble();
+	_lastResult.lame_inner = o.value(QStringLiteral("lame_inner")).toDouble();
+	_lastResult.err_inner = o.value(QStringLiteral("err_inner")).toDouble();
+	_lastResult.fea_outer = o.value(QStringLiteral("fea_outer")).toDouble();
+	_lastResult.lame_outer = o.value(QStringLiteral("lame_outer")).toDouble();
+	_lastResult.err_outer = o.value(QStringLiteral("err_outer")).toDouble();
+	_lastResult.max_err = o.value(QStringLiteral("max_err")).toDouble();
+	_lastResult.path.clear();
+	for (const QJsonValue& v : o.value(QStringLiteral("path")).toArray())
+	{
+		const QJsonArray a = v.toArray();
+		if (a.size() == 3)
+			_lastResult.path.append({a[0].toDouble(), a[1].toDouble(), a[2].toDouble()});
+	}
+
+	const int n_r = _nrSpin->value();
+	const int nodes = 3 * (2 * n_r + 1);
+	const int cells = n_r;
+
+	QString txt;
+	txt += tr("【有限元求解 + 解析解验证】\n\n");
+	txt += tr("基准网格（轴对称 CAX8，壁厚方向 %1 层）：\n").arg(n_r);
+	txt += tr("  节点数 = %1，单元数 = %2\n\n").arg(nodes).arg(cells);
+
+	txt += tr("内壁环向应力：FEA = %1 MPa，Lame = %2 MPa，相对误差 = %3%\n")
+			   .arg(_lastResult.fea_inner, 0, 'f', 4)
+			   .arg(_lastResult.lame_inner, 0, 'f', 4)
+			   .arg(_lastResult.err_inner * 100, 0, 'f', 3);
+	txt += tr("外壁环向应力：FEA = %1 MPa，Lame = %2 MPa，相对误差 = %3%\n")
+			   .arg(_lastResult.fea_outer, 0, 'f', 4)
+			   .arg(_lastResult.lame_outer, 0, 'f', 4)
+			   .arg(_lastResult.err_outer * 100, 0, 'f', 3);
+	txt += tr("沿壁厚最大相对误差 = %1%\n\n").arg(_lastResult.max_err * 100, 0, 'f', 3);
+
+	if (_lastResult.max_err < 0.01)
+		txt += tr("结论：最大误差 < 1%，数值验证通过。");
+	else
+		txt += tr("结论：误差超过 1% 限值，请检查网格与载荷设置。");
+
+	showResult(txt);
+}
+
+void PressurePipeDialog::onVerify()
+{
+	const double ri = _riSpin->value();
+	const double ro = _roSpin->value();
+	const double p = _pSpin->value();
+	if (ri >= ro)
+	{
+		QMessageBox::warning(this, tr("参数错误"), tr("内半径必须小于外半径。"));
+		return;
+	}
+
+	const double ri2 = ri * ri;
+	const double ro2 = ro * ro;
+	const double inner = p * (ro2 + ri2) / (ro2 - ri2);
+	const double outer = 2.0 * p * ri2 / (ro2 - ri2);
+
+	QString txt;
+	txt += tr("【Lame 解析解（厚壁圆筒，环向应力）】\n\n");
+	txt += tr("内壁 σθ(ri) = %1 MPa\n").arg(inner, 0, 'f', 4);
+	txt += tr("外壁 σθ(ro) = %1 MPa\n").arg(outer, 0, 'f', 4);
+	showResult(txt);
+}
+
 void PressurePipeDialog::onScan() { showPending(tr("参数扫描")); }
 void PressurePipeDialog::onReport() { showPending(tr("导出报告")); }
 
@@ -240,7 +347,7 @@ void PressurePipeDialog::showPending(const QString& feature)
 {
 	QMessageBox::information(
 		this, tr("功能待接入"),
-		tr("“%1”功能将在后续 Beta 阶段接入。\n当前为 Beta3：几何建模、网格划分与网格统计。").arg(feature));
+		tr("“%1”功能将在 Beta5 接入（成员 5 后处理模块）。").arg(feature));
 }
 
 void PressurePipeDialog::onBrowseCCX()
@@ -292,6 +399,38 @@ QString PressurePipeDialog::buildScript() const
 	code += "gmsher.setMaxSize(8.0)\n";
 	code += "gmsher.setMeshID(1)\n";
 	code += "gmsher.startGenerationThread()\n";
+
+	return code;
+}
+
+QString PressurePipeDialog::buildSolveScript() const
+{
+	const QString ri = format(_riSpin->value());
+	const QString ro = format(_roSpin->value());
+	const QString len = format(_lenSpin->value());
+	const QString e = format(_eSpin->value());
+	const QString nu = format(_nuSpin->value());
+	const QString p = format(_pSpin->value());
+	const int n_r = _nrSpin->value();
+	const QString ccx = pyPath(_ccxEdit->text().trimmed());
+	const QString jsonPath = pyPath(_resultJsonPath);
+
+	QString code;
+	code += "import json\n";
+	code += QString("res = verifier.verify(%1, %2, %3, %4, %5, %6, n_r=%7, ccx_exe=r\"%8\")\n")
+				.arg(ri).arg(ro).arg(len).arg(e).arg(nu).arg(p).arg(n_r).arg(ccx);
+	code += "out = {\n";
+	code += "  \"fea_inner\": res[\"fea_inner\"],\n";
+	code += "  \"lame_inner\": res[\"lame_inner\"],\n";
+	code += "  \"err_inner\": res[\"err_inner\"],\n";
+	code += "  \"fea_outer\": res[\"fea_outer\"],\n";
+	code += "  \"lame_outer\": res[\"lame_outer\"],\n";
+	code += "  \"err_outer\": res[\"err_outer\"],\n";
+	code += "  \"max_err\": res[\"max_err\"],\n";
+	code += "  \"path\": [[r, fea, lame] for r, fea, lame in res[\"path\"]],\n";
+	code += "}\n";
+	code += QString("with open(r\"%1\", \"w\", encoding=\"utf-8\") as f:\n").arg(jsonPath);
+	code += "    json.dump(out, f)\n";
 
 	return code;
 }

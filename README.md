@@ -1,28 +1,34 @@
-# Beta3 · 几何建模、网格划分与网格统计（曹毅 / 成员3）
+# Beta4 · 求解器集成与解析解验证（陈默 / 成员4）
 
 | 项 | 内容 |
 |---|---|
-| 对应成员 | 曹毅（成员 3，202400202059） |
-| 分工 | 几何建模、网格划分、参数/工况设置、网格统计；功能测试、边界值测试 |
-| 本阶段目标 | 打通“参数 → 空心圆筒 → Gmsh 三维网格 → 网格统计”链路，并实现 CAX8 轴对称网格生成模块 |
-| 继承自 | Beta2（参数面板与插件入口） |
+| 对应成员 | 陈默（成员 4，202400202056） |
+| 分工 | CalculiX 求解器集成、计算功能开发；工程计算正确性验证；有限元验证的 GUI 集成 |
+| 本阶段目标 | 串联“生成 `.inp` → CalculiX 求解 → 解析 `.frd` → 与 Lame 解逐点对比 → JSON 回传界面” |
+| 继承自 | Beta3（几何建模、Gmsh 网格与网格统计） |
 
 ## 本阶段新增 / 修改
 
-**源码 `src/`**
-- `src/PluginPressurePipe/PressurePipeDialog.h/.cpp`：
-  - `buildScript()`：生成 CAD/Mesher Python 脚本——外圆柱 `Pipe_Outer`、内圆柱 `Pipe_Inner`、`BooLOperation("Cut")` 布尔差、`Mesher.Gmsher`（3D、Tet、二阶、method 1、sizeFactor 1.0、minSize 2.0、maxSize 8.0、meshID 1、`startGenerationThread()`）；
-  - `onGenerate()`：参数检查后提交脚本；
-  - `queryMeshInfo()`：调用 `Mesh.getKernalCount()/getPointCount(i)/getCellCount(i)`，写入临时 JSON 并累计显示节点/单元总数；本 Beta 使用轮询（800 ms 起、每 500 ms 一次、最多约 15 秒）等待异步网格完成。
-- `src/platform/MeshPy.h/.cpp`：`MeshData` 新增 `getKPointCountPy/getKCellCountPy` 导出；
-- `src/python/Mesh.py`：新增 `getPointCount(index)`、`getCellCount(index)`；
-- `src/python/inp_writer.py`：轴对称 CAX8 基准算例 `.inp` 生成（含内压载荷、端部轴向约束、`_wrap_entries` 每行 16 项换行、多轴向层连通性修复）；
-- `src/python/validate.py`：几何/材料/载荷输入校验（ri>0、ro>ri、L>0、E>0、0<ν<0.5、p≥0）；
-- `src/tests/test_inp_writer.py` + `run_tests.bat`：6 个基准算例生成测试。
+**源码 `src/PluginPressurePipe/`**
+- `PressurePipeDialog.h/.cpp` 在 Beta3 基础上增加：
+  - “有限元求解并验证”按钮 `onSolve()`：校验 `ri<ro` 与 `ccx.exe` 路径 → `buildSolveScript()` 生成并提交脚本 → 读取 `%TEMP%/fastcae_pressure_pipe_result.json` → 格式化结果文本；
+  - `buildSolveScript()`：`res = verifier.verify(ri, ro, L, E, nu, p, n_r=..., ccx_exe=r"...")`，将 `fea_inner / lame_inner / err_inner / fea_outer / lame_outer / err_outer / max_err / path` 写入 JSON；
+  - “解析解验证”按钮 `onVerify()`：直接按 Lame 厚壁筒公式给出内外壁环向应力；
+  - 结果区显示基准网格层数、节点数 `3*(2*n_r+1)`、单元数 `n_r`、内外壁 FEA/Lame/相对误差、沿壁厚最大误差与 `max_err<1%` 结论。
 
-**运行时 `app/`**
-- 更新 `plugins/PluginPressurePipe.dll` 为 Beta3 版本；
-- `app/Mesh.py` 替换为带 `getPointCount/getCellCount` 的版本（`MeshData.dll` 基线运行时已包含对应导出）。
+**源码 `src/python/`**
+- `analytical.py`：Lame 厚壁筒解、薄壁筒解、闭口轴向应力、von Mises；
+- `inp_writer.py`：轴对称 CAX8 基准算例网格与边界/载荷；
+- `frd_reader.py`：CalculiX `.frd` 解析与沿壁厚应力路径提取；
+- `verifier.py`：`verify(...)` 全流程编排（临时目录生成 `.inp` → 调用 `ccx.exe` → 解析 `.frd` → 与 Lame 解逐点对比）；
+- `validate.py`：输入校验；
+- `src/tests/`：`test_analytical.py`（12）、`test_inp_writer.py`（6）、`test_frd_reader.py`（4）与 `run_tests.bat`。
+
+**运行时 `app/`（相对 Beta3 新增）**
+- 更新 `plugins/PluginPressurePipe.dll` 为 Beta4 版本；
+- 拷入 `analytical.py`、`frd_reader.py`、`inp_writer.py`、`verifier.py` 到运行目录，供 FastCAE 内嵌 Python 的 `verifier.verify(...)` 调用；
+- 内置 `app/bin/ccx.exe`（CalculiX 2.21），`findCCX()` 会自动探测并填入求解器路径；
+- 保留 Beta3 的网格生成与 `Mesh.py` 扩展。
 
 ## 运行
 
@@ -32,32 +38,45 @@ run.bat
 
 ## 验收现象
 
-1. 菜单 **压力管道 → 压力管道应力分析** 打开对话框；
-2. 保持默认参数（ri=50、ro=60、L=300）点击 **生成几何与网格**；
-3. 状态区先显示“已提交几何建模与网格剖分命令……正在等待 Gmsh 网格生成完成并轮询节点/单元数……”；
-4. 约 3 秒后图形窗口出现空心圆筒并显示网格（默认尺寸下约 2.7 万节点、2.3 万单元），结果区自动刷新为：
+1. 打开对话框后，“求解器 ccx.exe”自动带出 `...\beta4_solver_verification_陈默\app\bin\ccx.exe`；
+2. 保持默认参数（ri=50、ro=60、L=300、E=200000、ν=0.3、p=10、n_r=8），点击 **有限元求解并验证**；
+3. 求解期间光标变为等待状态，数秒后结果区显示：
 
    ```
-   【软件内网格统计】
+   【有限元求解 + 解析解验证】
 
-   网格组件数 = 1
-   节点总数 = ...
-   单元总数 = ...
+   基准网格（轴对称 CAX8，壁厚方向 8 层）：
+     节点数 = 51，单元数 = 8
+
+   内壁环向应力：FEA = 55.4446 MPa，Lame = 55.4545 MPa，相对误差 = 0.018%
+   外壁环向应力：FEA = 45.4469 MPa，Lame = 45.4545 MPa，相对误差 = 0.017%
+   沿壁厚最大相对误差 = 0.018%
+
+   结论：最大误差 < 1%，数值验证通过。
    ```
 
-5. 点“有限元求解并验证”“解析解验证”“参数扫描”“导出报告”仍提示将在后续 Beta 接入；
-6. 输入 ri ≥ ro（例如把内半径改为 60）再点“生成几何与网格”，弹出“内半径必须小于外半径”。
+4. 点击 **解析解验证** 显示：
 
-## Python 模块测试
+   ```
+   【Lame 解析解（厚壁圆筒，环向应力）】
+
+   内壁 σθ(ri) = 55.4545 MPa
+   外壁 σθ(ro) = 45.4545 MPa
+   ```
+
+5. “生成几何与网格”仍可正常划分并统计网格；“参数扫描”“导出报告”弹“将在 Beta5 接入”；
+6. 把 `ccx.exe` 路径清空后点求解，弹出“求解器未找到”。
+
+## Python 模块测试与端到端验证
 
 ```bat
-cd /d D:\Software_Projects\Process\beta3_modeling_meshing_曹毅\src\tests
+cd /d D:\Software_Projects\Process\beta4_solver_verification_陈默\src\tests
 run_tests.bat
 ```
 
-`test_inp_writer.py` 应 6/6 通过。
+结果应为 `test_analytical.py` 12/12、`test_inp_writer.py` 6/6、`test_frd_reader.py` 4/4 全部通过。
 
 ## 说明
 
-- **路径不能含空格**：FastCAE 的 `GmshThread::generate()` 在 `gmsh.exe` 路径含空格时会把整条命令用一对引号包住，`QProcess` 无法启动 gmsh，表现为进度条一直走、不出网格；本 Beta 位于 `D:\Software_Projects\Process\...`（无空格）可正常启动。
-- 下一阶段由成员 4（陈默）接入 CalculiX 求解与解析解对比验证。
+- 求解脚本中 `ccx_exe` 使用绝对路径（`verifier.run_ccx` 在临时目录中启动子进程，相对路径会找不到文件）。
+- 下一阶段由成员 5（李海阳）加入参数扫描曲线与报告导出，形成最终版 Beta5。
