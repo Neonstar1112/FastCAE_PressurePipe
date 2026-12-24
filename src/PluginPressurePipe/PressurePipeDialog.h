@@ -13,9 +13,9 @@ class QTabWidget;
 
 namespace GUI { class MainWindow; }
 
-// Beta2（陈子杰 / 成员2）：参数面板与单位制约定。
-// 已实现：几何/材料/载荷/求解设置分组、控件范围与默认值、ccx.exe 路径自动探测与浏览、结果页签。
-// 尚未实现：几何生成、网格、求解、解析解验证、参数扫描、报告导出（后续 Beta 接入）。
+// Beta3（曹毅 / 成员3）：参数化圆筒建模、Gmsh 网格划分与网格统计。
+// 已实现：Beta2 参数面板 + “生成几何与网格”按钮 + 自动轮询网格节点/单元统计。
+// 尚未实现：有限元求解验证、解析解验证、参数扫描、报告导出（后续 Beta 接入）。
 class PressurePipeDialog : public QDialog
 {
 	Q_OBJECT
@@ -30,10 +30,15 @@ private slots:
 	void onScan();
 	void onReport();
 	void onBrowseCCX();
+	void queryMeshInfo();
 
 private:
+	QString buildScript() const;
 	QString findCCX() const;
+	QString pyPath(const QString& p) const;
+	QString format(double v) const;
 	void showPending(const QString& feature);
+	void showResult(const QString& text);
 
 	GUI::MainWindow* _mainWindow{};
 
@@ -50,6 +55,8 @@ private:
 
 	QTabWidget* _tabWidget{};
 	QTextEdit* _resultText{};
+
+	int _meshQueryAttempts = 0;
 };
 
 #endif

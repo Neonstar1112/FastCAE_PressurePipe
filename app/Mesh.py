@@ -46,6 +46,16 @@ def removeKernalByKid(kid):
     pass
 
 
+def getPointCount(index):
+    count = lib.getKPointCountPy(index)
+    return count
+
+
+def getCellCount(index):
+    count = lib.getKCellCountPy(index)
+    return count
+
+
 def getSetCount():
     count = lib.getSetCountPy()
     return count
