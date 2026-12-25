@@ -1,5 +1,3 @@
-// Beta2（陈子杰 / 成员2）：总体设计 + 参数对话框界面。
-// 插件骨架接入参数面板；面板按钮暂为占位，具体功能在后续 Beta 阶段接入。
 #include "PressurePipePlugin.h"
 #include "PressurePipeDialog.h"
 #include "MainWindow/MainWindow.h"

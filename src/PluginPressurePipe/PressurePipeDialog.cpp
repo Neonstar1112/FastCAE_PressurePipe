@@ -1,67 +1,61 @@
 #include "PressurePipeDialog.h"
-
+#include "ScanCurveWidget.h"
+#include "MainWindow/MainWindow.h"
 #include "PythonModule/PyAgent.h"
 
-#include <QApplication>
-#include <QCoreApplication>
-#include <QDir>
 #include <QDoubleSpinBox>
-#include <QFile>
-#include <QFileDialog>
-#include <QFormLayout>
-#include <QGroupBox>
-#include <QHBoxLayout>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QSpinBox>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
-#include <QSpinBox>
-#include <QTabWidget>
 #include <QTextEdit>
-#include <QTimer>
+#include <QTabWidget>
+#include <QGroupBox>
+#include <QFormLayout>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QGridLayout>
+#include <QMessageBox>
+#include <QFileDialog>
+#include <QFile>
+#include <QTextStream>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QTimer>
+#include <QDir>
+#include <QCoreApplication>
+#include <QApplication>
 
 PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	: QDialog(parent), _mainWindow(m)
 {
-	Q_UNUSED(_mainWindow);
-	setWindowTitle(tr("压力管道应力分析（Beta4 · 求解与验证）"));
+	setWindowTitle(tr("压力管道应力分析"));
 	resize(520, 620);
-
-	_resultJsonPath = QDir::temp().filePath(QStringLiteral("fastcae_pressure_pipe_result.json"));
 
 	_riSpin = new QDoubleSpinBox(this);
 	_riSpin->setRange(1.0, 1.0e6);
 	_riSpin->setValue(50.0);
 	_riSpin->setDecimals(2);
-	_riSpin->setSuffix(QStringLiteral(" mm"));
+	_riSpin->setSuffix(" mm");
 
 	_roSpin = new QDoubleSpinBox(this);
 	_roSpin->setRange(1.0, 1.0e6);
 	_roSpin->setValue(60.0);
 	_roSpin->setDecimals(2);
-	_roSpin->setSuffix(QStringLiteral(" mm"));
+	_roSpin->setSuffix(" mm");
 
 	_lenSpin = new QDoubleSpinBox(this);
 	_lenSpin->setRange(1.0, 1.0e6);
 	_lenSpin->setValue(300.0);
 	_lenSpin->setDecimals(2);
-	_lenSpin->setSuffix(QStringLiteral(" mm"));
-
-	auto* geomGroup = new QGroupBox(tr("几何参数"), this);
-	auto* geomForm = new QFormLayout(geomGroup);
-	geomForm->addRow(tr("内半径 ri"), _riSpin);
-	geomForm->addRow(tr("外半径 ro"), _roSpin);
-	geomForm->addRow(tr("长度 L"), _lenSpin);
+	_lenSpin->setSuffix(" mm");
 
 	_eSpin = new QDoubleSpinBox(this);
 	_eSpin->setRange(1.0, 1.0e12);
 	_eSpin->setValue(200000.0);
 	_eSpin->setDecimals(0);
-	_eSpin->setSuffix(QStringLiteral(" MPa"));
+	_eSpin->setSuffix(" MPa");
 
 	_nuSpin = new QDoubleSpinBox(this);
 	_nuSpin->setRange(0.0, 0.49);
@@ -73,7 +67,13 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	_pSpin->setRange(0.0, 1.0e6);
 	_pSpin->setValue(10.0);
 	_pSpin->setDecimals(2);
-	_pSpin->setSuffix(QStringLiteral(" MPa"));
+	_pSpin->setSuffix(" MPa");
+
+	auto* geomGroup = new QGroupBox(tr("几何参数"), this);
+	auto* geomForm = new QFormLayout(geomGroup);
+	geomForm->addRow(tr("内半径 ri"), _riSpin);
+	geomForm->addRow(tr("外半径 ro"), _roSpin);
+	geomForm->addRow(tr("长度 L"), _lenSpin);
 
 	auto* matGroup = new QGroupBox(tr("材料与载荷"), this);
 	auto* matForm = new QFormLayout(matGroup);
@@ -81,10 +81,10 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	matForm->addRow(tr("泊松比 ν"), _nuSpin);
 	matForm->addRow(tr("内压 p"), _pSpin);
 
+	auto* solverGroup = new QGroupBox(tr("求解设置"), this);
 	_ccxEdit = new QLineEdit(this);
 	_ccxEdit->setText(findCCX());
 	_ccxEdit->setPlaceholderText(tr("CalculiX 求解器 ccx.exe 路径"));
-
 	_ccxBrowseBtn = new QPushButton(tr("浏览..."), this);
 	connect(_ccxBrowseBtn, &QPushButton::clicked, this, &PressurePipeDialog::onBrowseCCX);
 
@@ -97,7 +97,6 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	ccxRow->addWidget(_ccxEdit, 1);
 	ccxRow->addWidget(_ccxBrowseBtn);
 
-	auto* solverGroup = new QGroupBox(tr("求解设置"), this);
 	auto* solverForm = new QFormLayout(solverGroup);
 	solverForm->addRow(tr("求解器 ccx.exe"), ccxRow);
 	solverForm->addRow(tr("壁厚方向单元数"), _nrSpin);
@@ -108,7 +107,6 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	auto* scanBtn = new QPushButton(tr("参数扫描"), this);
 	auto* reportBtn = new QPushButton(tr("导出报告"), this);
 	auto* closeBtn = new QPushButton(tr("关闭"), this);
-
 	connect(genBtn, &QPushButton::clicked, this, &PressurePipeDialog::onGenerate);
 	connect(solveBtn, &QPushButton::clicked, this, &PressurePipeDialog::onSolve);
 	connect(verBtn, &QPushButton::clicked, this, &PressurePipeDialog::onVerify);
@@ -131,26 +129,14 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 
 	_resultText = new QTextEdit(this);
 	_resultText->setReadOnly(true);
-	_resultText->setPlainText(
-		tr("Beta4 已接入“有限元求解并验证”与“解析解验证”（成员 4）。\n\n"
-		   "有限元求解并验证：\n"
-		   "  Python 脚本调用 verifier.verify(...) → 生成轴对称 CAX8 基准算例 →\n"
-		   "  调用 CalculiX → 解析 .frd → 与 Lame 解析解逐点对比 → JSON 回传界面。\n\n"
-		   "解析解验证：直接给出 Lame 厚壁圆筒内壁/外壁环向应力。"));
+	_resultText->setPlaceholderText(tr("结果将显示在此处。"));
 
-	auto* scanPlaceholder = new QLabel(
-		tr("参数扫描曲线与报告导出将在 Beta5 接入（成员 5 后处理模块）。"), this);
-	scanPlaceholder->setAlignment(Qt::AlignCenter);
-	scanPlaceholder->setWordWrap(true);
+	_scanWidget = new ScanCurveWidget(this);
 
 	_tabWidget->addTab(_resultText, tr("验证结果"));
-	_tabWidget->addTab(scanPlaceholder, tr("参数扫描"));
-
-	auto* unitHint = new QLabel(tr("单位制约定：长度 mm，弹性模量与内压 MPa，应力 MPa（N/mm²）"), this);
-	unitHint->setStyleSheet(QStringLiteral("color: #555;"));
+	_tabWidget->addTab(_scanWidget, tr("参数扫描"));
 
 	auto* mainLayout = new QVBoxLayout(this);
-	mainLayout->addWidget(unitHint);
 	mainLayout->addWidget(geomGroup);
 	mainLayout->addWidget(matGroup);
 	mainLayout->addWidget(solverGroup);
@@ -159,7 +145,9 @@ PressurePipeDialog::PressurePipeDialog(GUI::MainWindow* m, QWidget* parent)
 	mainLayout->addWidget(_tabWidget, 1);
 }
 
-PressurePipeDialog::~PressurePipeDialog() = default;
+PressurePipeDialog::~PressurePipeDialog()
+{
+}
 
 void PressurePipeDialog::onGenerate()
 {
@@ -169,80 +157,24 @@ void PressurePipeDialog::onGenerate()
 		return;
 	}
 
-	const QString code = buildScript();
+	QString code = buildScript();
 	Py::PythonAgent::getInstance()->submit(code);
 
 	showResult(tr("已提交几何建模与网格剖分命令，几何体将在图形窗口中显示。\n"
-				  "正在等待 Gmsh 网格生成完成并轮询节点/单元数……"));
+				  "网格生成完成后将自动统计节点/单元数……"));
 
-	_meshQueryAttempts = 0;
-	QTimer::singleShot(800, this, &PressurePipeDialog::queryMeshInfo);
-}
-
-void PressurePipeDialog::queryMeshInfo()
-{
-	++_meshQueryAttempts;
-
-	const QString jsonPath = QDir::temp().filePath(QStringLiteral("fastcae_mesh_info.json"));
-	const QString code = QStringLiteral(
-		"import json\n"
-		"info = {\"kernals\": Mesh.getKernalCount(), \"points\": [], \"cells\": []}\n"
-		"for i in range(Mesh.getKernalCount()):\n"
-		"    info[\"points\"].append(Mesh.getPointCount(i))\n"
-		"    info[\"cells\"].append(Mesh.getCellCount(i))\n"
-		"with open(r\"%1\", \"w\", encoding=\"utf-8\") as f:\n"
-		"    json.dump(info, f)\n").arg(pyPath(jsonPath));
-
-	Py::PythonAgent::getInstance()->submit(code);
-
-	QFile f(jsonPath);
-	int kernals = 0, totalPts = 0, totalCls = 0;
-	if (f.open(QIODevice::ReadOnly))
-	{
-		const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-		f.close();
-		if (doc.isObject())
-		{
-			const QJsonObject o = doc.object();
-			kernals = o.value(QStringLiteral("kernals")).toInt();
-			for (const QJsonValue& v : o.value(QStringLiteral("points")).toArray())
-				totalPts += v.toInt();
-			for (const QJsonValue& v : o.value(QStringLiteral("cells")).toArray())
-				totalCls += v.toInt();
-		}
-	}
-
-	if (kernals == 0)
-	{
-		if (_meshQueryAttempts < 30)
-		{
-			QTimer::singleShot(500, this, &PressurePipeDialog::queryMeshInfo);
-			return;
-		}
-		showResult(tr("等待网格统计超时：尚未检测到网格组件。\n"
-					  "请确认 Gmsh 进程（gmsh.exe）位于 FastCAE 可执行文件同目录且路径中不含空格。"));
-		return;
-	}
-
-	QString txt = tr("【软件内网格统计】\n\n");
-	txt += tr("网格组件数 = %1\n").arg(kernals);
-	txt += tr("节点总数 = %1\n").arg(totalPts);
-	txt += tr("单元总数 = %1\n\n").arg(totalCls);
-	txt += tr("（生成几何与网格后自动统计）");
-	showResult(txt);
+	QTimer::singleShot(1500, this, &PressurePipeDialog::queryMeshInfo);
 }
 
 void PressurePipeDialog::onSolve()
 {
-	_lastResult = VerifyResult{};
-
 	if (_riSpin->value() >= _roSpin->value())
 	{
 		QMessageBox::warning(this, tr("参数错误"), tr("内半径必须小于外半径。"));
 		return;
 	}
 
-	const QString ccx = _ccxEdit->text().trimmed();
+	QString ccx = _ccxEdit->text().trimmed();
 	if (ccx.isEmpty() || !QFile::exists(ccx))
 	{
 		QMessageBox::warning(this, tr("求解器未找到"),
@@ -250,22 +182,22 @@ void PressurePipeDialog::onSolve()
 		return;
 	}
 
-	showResult(tr("正在调用 CalculiX 有限元求解并对比 Lame 解析解……\n"
-				  "（求解期间界面可能短暂无响应，请稍候）"));
+	showResult(tr("正在调用 CalculiX 有限元求解并对比 Lame 解析解……\n（求解期间界面可能短暂无响应，请稍候）"));
 	QApplication::setOverrideCursor(Qt::WaitCursor);
 
-	const QString code = buildSolveScript();
+	QString code = buildSolveScript();
 	Py::PythonAgent::getInstance()->submit(code);
 
 	QApplication::restoreOverrideCursor();
 
-	QFile f(_resultJsonPath);
+	QString jsonPath = QDir::temp().filePath("fastcae_pressure_pipe_result.json");
+	QFile f(jsonPath);
 	if (!f.open(QIODevice::ReadOnly))
 	{
-		showResult(tr("求解失败：未能读取结果文件。请检查求解器路径、参数以及 verifier 模块是否位于 FastCAE 运行目录。"));
+		showResult(tr("求解失败：未能读取结果文件。请检查求解器路径与参数。"));
 		return;
 	}
-	const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+	QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
 	f.close();
 	if (!doc.isObject())
 	{
@@ -273,26 +205,26 @@ void PressurePipeDialog::onSolve()
 		return;
 	}
 
-	const QJsonObject o = doc.object();
+	QJsonObject o = doc.object();
 	_lastResult.valid = true;
-	_lastResult.fea_inner = o.value(QStringLiteral("fea_inner")).toDouble();
-	_lastResult.lame_inner = o.value(QStringLiteral("lame_inner")).toDouble();
-	_lastResult.err_inner = o.value(QStringLiteral("err_inner")).toDouble();
-	_lastResult.fea_outer = o.value(QStringLiteral("fea_outer")).toDouble();
-	_lastResult.lame_outer = o.value(QStringLiteral("lame_outer")).toDouble();
-	_lastResult.err_outer = o.value(QStringLiteral("err_outer")).toDouble();
-	_lastResult.max_err = o.value(QStringLiteral("max_err")).toDouble();
+	_lastResult.fea_inner = o.value("fea_inner").toDouble();
+	_lastResult.lame_inner = o.value("lame_inner").toDouble();
+	_lastResult.err_inner = o.value("err_inner").toDouble();
+	_lastResult.fea_outer = o.value("fea_outer").toDouble();
+	_lastResult.lame_outer = o.value("lame_outer").toDouble();
+	_lastResult.err_outer = o.value("err_outer").toDouble();
+	_lastResult.max_err = o.value("max_err").toDouble();
 	_lastResult.path.clear();
-	for (const QJsonValue& v : o.value(QStringLiteral("path")).toArray())
+	for (const QJsonValue& v : o.value("path").toArray())
 	{
-		const QJsonArray a = v.toArray();
+		QJsonArray a = v.toArray();
 		if (a.size() == 3)
 			_lastResult.path.append({a[0].toDouble(), a[1].toDouble(), a[2].toDouble()});
 	}
 
-	const int n_r = _nrSpin->value();
-	const int nodes = 3 * (2 * n_r + 1);
-	const int cells = n_r;
+	int n_r = _nrSpin->value();
+	int nodes = 3 * (2 * n_r + 1);   // n_z=1 时 (2*n_r+1)*(2*1+1)
+	int cells = n_r;
 
 	QString txt;
 	txt += tr("【有限元求解 + 解析解验证】\n\n");
@@ -319,19 +251,19 @@ void PressurePipeDialog::onSolve()
 
 void PressurePipeDialog::onVerify()
 {
-	const double ri = _riSpin->value();
-	const double ro = _roSpin->value();
-	const double p = _pSpin->value();
+	double ri = _riSpin->value();
+	double ro = _roSpin->value();
+	double p = _pSpin->value();
 	if (ri >= ro)
 	{
 		QMessageBox::warning(this, tr("参数错误"), tr("内半径必须小于外半径。"));
 		return;
 	}
 
-	const double ri2 = ri * ri;
-	const double ro2 = ro * ro;
-	const double inner = p * (ro2 + ri2) / (ro2 - ri2);
-	const double outer = 2.0 * p * ri2 / (ro2 - ri2);
+	double ri2 = ri * ri;
+	double ro2 = ro * ro;
+	double inner = p * (ro2 + ri2) / (ro2 - ri2);
+	double outer = 2.0 * p * ri2 / (ro2 - ri2);
 
 	QString txt;
 	txt += tr("【Lame 解析解（厚壁圆筒，环向应力）】\n\n");
@@ -340,30 +272,177 @@ void PressurePipeDialog::onVerify()
 	showResult(txt);
 }
 
-void PressurePipeDialog::onScan() { showPending(tr("参数扫描")); }
-void PressurePipeDialog::onReport() { showPending(tr("导出报告")); }
-
-void PressurePipeDialog::showPending(const QString& feature)
+void PressurePipeDialog::onScan()
 {
-	QMessageBox::information(
-		this, tr("功能待接入"),
-		tr("“%1”功能将在 Beta5 接入（成员 5 后处理模块）。").arg(feature));
+	double ri = _riSpin->value();
+	double ro = _roSpin->value();
+	double p = _pSpin->value();
+	if (ri >= ro)
+	{
+		QMessageBox::warning(this, tr("参数错误"), tr("内半径必须小于外半径。"));
+		return;
+	}
+
+	double ri2 = ri * ri;
+	double ro2 = ro * ro;
+	const int n = 21;
+	QVector<double> xs, y1, y2;
+	for (int i = 0; i < n; ++i)
+	{
+		double pp = p * 0.5 + (p * 2.0 - p * 0.5) * i / (n - 1);
+		xs.append(pp);
+		y1.append(pp * (ro2 + ri2) / (ro2 - ri2));  // 内壁
+		y2.append(2.0 * pp * ri2 / (ro2 - ri2));     // 外壁
+	}
+
+	_scanWidget->setData(xs, y1, y2,
+						 tr("内压 p (MPa)"),
+						 tr("环向应力 σθ (MPa)"),
+						 tr("内壁 σθ(ri)"),
+						 tr("外壁 σθ(ro)"));
+	_tabWidget->setCurrentIndex(1);
+}
+
+void PressurePipeDialog::onReport()
+{
+	double ri = _riSpin->value();
+	double ro = _roSpin->value();
+	double L = _lenSpin->value();
+	double E = _eSpin->value();
+	double nu = _nuSpin->value();
+	double p = _pSpin->value();
+
+	double ri2 = ri * ri;
+	double ro2 = ro * ro;
+	double lame_in = p * (ro2 + ri2) / (ro2 - ri2);
+	double lame_out = 2.0 * p * ri2 / (ro2 - ri2);
+
+	QString md;
+	md += "# 压力管道应力分析报告\n\n";
+	md += "## 1. 算例参数\n\n";
+	md += "| 参数 | 数值 |\n|------|------|\n";
+	md += QString("| 内半径 ri | %1 mm |\n").arg(format(ri));
+	md += QString("| 外半径 ro | %1 mm |\n").arg(format(ro));
+	md += QString("| 长度 L | %1 mm |\n").arg(format(L));
+	md += QString("| 弹性模量 E | %1 MPa |\n").arg(format(E));
+	md += QString("| 泊松比 ν | %1 |\n").arg(format(nu));
+	md += QString("| 内压 p | %1 MPa |\n\n").arg(format(p));
+
+	md += "## 2. Lame 解析解\n\n";
+	md += QString("- 内壁环向应力 σθ(ri) = %1 MPa\n").arg(lame_in, 0, 'f', 4);
+	md += QString("- 外壁环向应力 σθ(ro) = %1 MPa\n\n").arg(lame_out, 0, 'f', 4);
+
+	if (_lastResult.valid)
+	{
+		md += "## 3. 有限元验证结果（CalculiX）\n\n";
+		md += "| 位置 | FEA (MPa) | Lame (MPa) | 相对误差 |\n|------|-----------|------------|----------|\n";
+		md += QString("| 内壁 | %1 | %2 | %3% |\n")
+				  .arg(_lastResult.fea_inner, 0, 'f', 4)
+				  .arg(_lastResult.lame_inner, 0, 'f', 4)
+				  .arg(_lastResult.err_inner * 100, 0, 'f', 3);
+		md += QString("| 外壁 | %1 | %2 | %3% |\n\n")
+				  .arg(_lastResult.fea_outer, 0, 'f', 4)
+				  .arg(_lastResult.lame_outer, 0, 'f', 4)
+				  .arg(_lastResult.err_outer * 100, 0, 'f', 3);
+
+		md += "## 4. 沿壁厚环向应力分布\n\n";
+		md += "| r (mm) | FEA (MPa) | Lame (MPa) | 相对误差 |\n|--------|-----------|------------|----------|\n";
+		for (const QVector<double>& row : _lastResult.path)
+		{
+			double r = row[0], fea = row[1], lame = row[2];
+			double err = (lame != 0.0) ? (fea - lame) / lame * 100 : 0.0;
+			md += QString("| %1 | %2 | %3 | %4% |\n")
+					  .arg(r, 0, 'f', 2)
+					  .arg(fea, 0, 'f', 4)
+					  .arg(lame, 0, 'f', 4)
+					  .arg(err, 0, 'f', 3);
+		}
+		md += "\n## 5. 结论\n\n";
+		md += QString("沿壁厚最大相对误差 %1%，").arg(_lastResult.max_err * 100, 0, 'f', 3);
+		md += (_lastResult.max_err < 0.01)
+				  ? "数值验证通过。\n"
+				  : "超过 1% 限值，需检查网格与载荷设置。\n";
+	}
+	else
+	{
+		md += "## 3. 结论\n\n";
+		md += "已给出 Lame 解析解。请执行“有限元求解并验证”后再导出包含 FEA 对比的完整报告。\n";
+	}
+
+	QString defaultName = QDir::homePath() + "/压力管道应力分析报告.md";
+	QString fileName = QFileDialog::getSaveFileName(this, tr("导出报告"), defaultName,
+													tr("Markdown 文件 (*.md);;文本文件 (*.txt)"));
+	if (fileName.isEmpty())
+		return;
+
+	QFile f(fileName);
+	if (f.open(QIODevice::WriteOnly | QIODevice::Text))
+	{
+		f.write(md.toUtf8());
+		f.close();
+		QMessageBox::information(this, tr("导出成功"), tr("报告已导出到：\n%1").arg(fileName));
+	}
+	else
+	{
+		QMessageBox::warning(this, tr("导出失败"), tr("无法写入文件：%1").arg(fileName));
+	}
 }
 
 void PressurePipeDialog::onBrowseCCX()
 {
-	const QString fileName = QFileDialog::getOpenFileName(
-		this, tr("选择 CalculiX 求解器"), _ccxEdit->text(),
-		tr("可执行文件 (*.exe);;所有文件 (*.*)"));
+	QString fileName = QFileDialog::getOpenFileName(this, tr("选择 CalculiX 求解器"),
+													_ccxEdit->text(),
+													tr("可执行文件 (*.exe);;所有文件 (*.*)"));
 	if (!fileName.isEmpty())
 		_ccxEdit->setText(fileName);
 }
 
+void PressurePipeDialog::queryMeshInfo()
+{
+	QString jsonPath = QDir::temp().filePath("fastcae_mesh_info.json");
+	QString code = "import json\n"
+				   "info = {\"kernals\": Mesh.getKernalCount(), \"points\": [], \"cells\": []}\n"
+				   "for i in range(Mesh.getKernalCount()):\n"
+				   "    info[\"points\"].append(Mesh.getPointCount(i))\n"
+				   "    info[\"cells\"].append(Mesh.getCellCount(i))\n"
+				   "with open(r\"" + pyPath(jsonPath) + "\", \"w\", encoding=\"utf-8\") as f:\n"
+				   "    json.dump(info, f)\n";
+
+	Py::PythonAgent::getInstance()->submit(code);
+
+	QFile f(jsonPath);
+	if (!f.open(QIODevice::ReadOnly))
+		return;
+	QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+	f.close();
+	if (!doc.isObject())
+		return;
+
+	QJsonObject o = doc.object();
+	int kernals = o.value("kernals").toInt();
+	QJsonArray pts = o.value("points").toArray();
+	QJsonArray cls = o.value("cells").toArray();
+
+	int totalPts = 0, totalCls = 0;
+	for (const QJsonValue& v : pts) totalPts += v.toInt();
+	for (const QJsonValue& v : cls) totalCls += v.toInt();
+
+	if (kernals == 0)
+		return;
+
+	QString txt = tr("【软件内网格统计】\n\n");
+	txt += tr("网格组件数 = %1\n").arg(kernals);
+	txt += tr("节点总数 = %1\n").arg(totalPts);
+	txt += tr("单元总数 = %1\n").arg(totalCls);
+	txt += tr("\n（生成几何与网格后自动统计）");
+	showResult(txt);
+}
+
 QString PressurePipeDialog::buildScript() const
 {
-	const QString ro = format(_roSpin->value());
-	const QString ri = format(_riSpin->value());
-	const QString len = format(_lenSpin->value());
+	QString ri = format(_riSpin->value());
+	QString ro = format(_roSpin->value());
+	QString len = format(_lenSpin->value());
 
 	QString code;
 	code += "outer = CAD.Cylinder()\n";
@@ -405,15 +484,15 @@ QString PressurePipeDialog::buildScript() const
 
 QString PressurePipeDialog::buildSolveScript() const
 {
-	const QString ri = format(_riSpin->value());
-	const QString ro = format(_roSpin->value());
-	const QString len = format(_lenSpin->value());
-	const QString e = format(_eSpin->value());
-	const QString nu = format(_nuSpin->value());
-	const QString p = format(_pSpin->value());
-	const int n_r = _nrSpin->value();
-	const QString ccx = pyPath(_ccxEdit->text().trimmed());
-	const QString jsonPath = pyPath(_resultJsonPath);
+	QString ri = format(_riSpin->value());
+	QString ro = format(_roSpin->value());
+	QString len = format(_lenSpin->value());
+	QString e = format(_eSpin->value());
+	QString nu = format(_nuSpin->value());
+	QString p = format(_pSpin->value());
+	int n_r = _nrSpin->value();
+	QString ccx = pyPath(_ccxEdit->text().trimmed());
+	QString jsonPath = pyPath(QDir::temp().filePath("fastcae_pressure_pipe_result.json"));
 
 	QString code;
 	code += "import json\n";
@@ -440,10 +519,10 @@ QString PressurePipeDialog::findCCX() const
 	QString dir = QCoreApplication::applicationDirPath();
 	for (int i = 0; i < 6; ++i)
 	{
-		const QString p1 = dir + QStringLiteral("/pressure_pipe/bin/ccx.exe");
+		QString p1 = dir + "/pressure_pipe/bin/ccx.exe";
 		if (QFile::exists(p1))
 			return QDir::toNativeSeparators(p1);
-		const QString p2 = dir + QStringLiteral("/bin/ccx.exe");
+		QString p2 = dir + "/bin/ccx.exe";
 		if (QFile::exists(p2))
 			return QDir::toNativeSeparators(p2);
 		QDir d(dir);

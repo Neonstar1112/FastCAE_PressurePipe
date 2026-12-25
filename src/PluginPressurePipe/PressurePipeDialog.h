@@ -2,21 +2,19 @@
 #define PRESSUREPIPEDIALOG_H
 
 #include <QDialog>
-#include <QString>
 #include <QVector>
 
 class QDoubleSpinBox;
 class QSpinBox;
+class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTextEdit;
 class QTabWidget;
+class ScanCurveWidget;
 
 namespace GUI { class MainWindow; }
 
-// Beta4（陈默 / 成员4）：CalculiX 求解器集成、FEA 与 Lame 解析解对比验证。
-// 已实现：Beta3 建模/网格统计 + “有限元求解并验证” + “解析解验证” + JSON 结果回读。
-// 尚未实现：参数扫描曲线、报告导出（Beta5 成员5 后处理）。
 class PressurePipeDialog : public QDialog
 {
 	Q_OBJECT
@@ -48,7 +46,6 @@ private:
 	QString findCCX() const;
 	QString pyPath(const QString& p) const;
 	QString format(double v) const;
-	void showPending(const QString& feature);
 	void showResult(const QString& text);
 
 	GUI::MainWindow* _mainWindow{};
@@ -66,10 +63,9 @@ private:
 
 	QTabWidget* _tabWidget{};
 	QTextEdit* _resultText{};
+	ScanCurveWidget* _scanWidget{};
 
 	VerifyResult _lastResult;
-	QString _resultJsonPath;
-	int _meshQueryAttempts = 0;
 };
 
 #endif
